@@ -6,6 +6,20 @@
 
 Library JavaScript/TypeScript yang powerful dan mudah digunakan untuk mengekspor data ke berbagai format file (Excel, PDF, dan TXT) tanpa memerlukan kode sisi server.
 
+## 🎯 Demo
+
+Lihat demo lengkap dengan berbagai contoh penggunaan di folder [demo/](./demo/)
+
+Untuk menjalankan demo:
+
+```bash
+cd demo
+npm install
+npm run dev
+```
+
+Demo akan terbuka di browser pada `http://localhost:3000`
+
 ## ✨ Fitur Utama
 
 - 📥 **Multi-Format Export**: Ekspor ke Excel (.xlsx), PDF (.pdf), dan TXT (.txt)
