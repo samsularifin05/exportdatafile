@@ -569,6 +569,88 @@ ExportData({
 });
 ```
 
+### Multi-Section (Multi-Toko) & Merge Kolom Dinamis (`_merge`)
+
+Untuk laporan multi-cabang/toko (seperti *Laporan Kas Toko*) yang setiap tokonya memiliki kop dinamis sendiri, pemisahan halaman terkontrol (*page break*), kotak validasi (`Croscheck`), serta penggabungan kolom parsial di baris data (`_merge`):
+
+```typescript
+ExportData({
+  type: ["PDF", "EXCEL"],
+  title: "LAPORAN KAS TOKO",
+  columns: kasTokoColumns, // Termasuk multi-level header via child[]
+  excelSetting: {
+    sectionMode: "sheet", // "sheet" (1 tab per toko, default) atau "stacked" (ditumpuk di 1 sheet)
+    bgColor: "FFFFFF",
+    txtColor: "000000",
+    borderColor: "000000",
+    border: true,
+  },
+  pdfSetting: {
+    paperSize: "A4",
+    orientation: "landscape",
+    bgColor: "FFFFFF",
+    txtColor: "000000",
+    borderColor: "000000",
+    theme: "grid",
+    disablePrintDate: true,
+  },
+  sections: [
+    {
+      sheetName: "WAHYU REDJO R22A",
+      header: {
+        leftTitle: "WAHYU REDJO R22A",
+        leftSubtitle: "JL. MANUKAN TAMA 1G NO. 38, SURABAYA",
+        centerTitle: "TAMBAHAN BRG",
+        rightTitle: "LAPORAN KAS TOKO",
+        dateText: "Tanggal :01-12-2026",
+      },
+      signatureBox: {
+        title: "Croscheck",
+        placeholder: "(                                  )",
+      },
+      blocks: [
+        {
+          disableAutoFooter: true,
+          data: [
+            {
+              uraian: "SALDO AWAL",
+              tunai: 82921930,
+              jumlah: 82921930,
+              // Gabung 4 kolom mulai 'q' (q..bulat) & 12 kolom mulai 'bank_bri' (BANK..QRIS)
+              _merge: { q: 4, bank_bri: 12 },
+              _style: { bold: true },
+            },
+            {
+              uraian: "PENERIMAAN (KREDIT)",
+              _merge: { q: "REST" }, // Gabung dari 'q' sampai kolom terakhir
+              _cellStyle: { uraian: { bold: true, halign: "center" } },
+            },
+          ],
+        },
+        {
+          pageBreakBefore: true, // Pindah ke halaman baru di PDF untuk bagian Pengeluaran
+          disableAutoFooter: true,
+          data: [
+            {
+              uraian: "PENGELUARAN (DEBET)",
+              _merge: { q: "REST" },
+              _cellStyle: { uraian: { bold: true, halign: "center" } },
+            },
+            {
+              uraian: "SALDO AKHIR",
+              tunai: 79589030,
+              jumlah: 79589030,
+              _merge: { q: 4, bank_bri: 12 },
+              _style: { bold: true },
+            },
+          ],
+        },
+      ],
+    },
+  ],
+});
+```
+
 ## 📋 API Reference
 
 ### GenaratorExport Interface
@@ -579,12 +661,18 @@ Interface utama untuk fungsi `ExportData`:
 interface GenaratorExport<T> {
   // Required Parameters
   columns: ColumnGenarator<T>[]; // Konfigurasi kolom
-  data: DataItemGenerator[]; // Data yang akan diekspor
   type: FileType[]; // Tipe file export
-  grouping: string[]; // Array key untuk grouping
+
+  // Data Source (salah satu wajib diisi)
+  data?: DataItemGenerator[]; // Data tunggal
+  sections?: ExportSection<T>[]; // Data multi-toko / multi-bagian
 
   // Optional Parameters
+  grouping?: string[]; // Array key untuk grouping (opsional)
   title?: string; // Judul laporan
+  showRowNumber?: boolean | { label?: string; width?: number; resetPerGroup?: boolean }; // Kolom nomor urut otomatis
+  rowStyle?: (rowData: DataItemGenerator, rowIndex: number) => CellStyleResult | undefined; // Conditional styling per baris
+  download?: boolean; // Kontrol auto-download di browser (default: true)
   date?: DateConfig; // Konfigurasi tanggal
   pdfSetting?: PdfConfig; // Konfigurasi PDF
   excelSetting?: ExcelConfig; // Konfigurasi Excel
@@ -634,16 +722,35 @@ date: {
 interface PdfConfig {
   orientation?: "p" | "portrait" | "l" | "landscape"; // Orientasi halaman
   unit?: "pt" | "px" | "in" | "mm" | "cm" | "ex" | "em" | "pc"; // Unit ukuran
+  paperSize?: "A4" | "A3" | "LEGAL" | "LETTER"; // Preset ukuran kertas standar
   width?: number; // Lebar custom
   height?: number; // Tinggi custom
-  fontSIze?: number; // Ukuran font (default: 10)
-  bgColor?: string; // Warna background header (hex tanpa #)
+  fontSize?: number; // Ukuran font tabel (default: 8)
+  fontSIze?: number; // Alias lama untuk backward compatibility
+  bgColor?: string; // Warna background header
   titlePdf?: string; // Custom title PDF
-  txtColor?: string; // Warna teks header (hex tanpa #)
+  txtColor?: string; // Warna teks header
   startY?: number; // Posisi Y awal tabel
   header?: {
-    column?: boolean; // Tampilkan header kolom
-    information?: boolean; // Tampilkan informasi header
+    column?: boolean; // Tampilkan header kolom di setiap halaman
+    information?: boolean; // Tampilkan informasi header di setiap halaman
+  };
+  companyHeader?: {
+    logo?: string; // Base64 image logo
+    logoWidth?: number;
+    logoHeight?: number;
+    name: string; // Nama perusahaan/instansi
+    subtitle?: string;
+    address?: string;
+    phone?: string;
+    showDivider?: boolean; // Garis pembatas kop surat (default: true)
+  };
+  watermark?: string | {
+    text: string;
+    opacity?: number; // Default: 0.12
+    fontSize?: number; // Default: 44
+    color?: string;
+    angle?: number; // Default: 35
   };
   textHeaderRight?: string; // Teks header kanan
   textHeaderLeft?: string; // Teks header kiri
@@ -653,7 +760,10 @@ interface PdfConfig {
     colSpan?: number; // Colspan untuk grand total
   };
   openNewTab?: boolean; // Buka PDF di tab baru
+  download?: boolean; // Auto-download file PDF (default: true)
   disablePrintDate?: boolean; // Disable tanggal cetak
+  returnDataUri?: (dataUri: string) => void;
+  returnBlob?: (blob: Blob) => void;
   customHeader?: (doc: jsPDF, finalY: number, autoTable?: any) => void;
   customFooter?: (doc: jsPDF, finalY: number, autoTable?: any) => void;
 }
@@ -664,10 +774,16 @@ interface PdfConfig {
 ```typescript
 interface ExcelConfig {
   titleExcel?: string; // Custom title Excel
-  bgColor?: string; // Warna background header (hex tanpa #)
+  bgColor?: string; // Warna background header (#RRGGBB atau RRGGBB)
   startY?: number; // Baris mulai (default: 1)
-  txtColor?: string; // Warna teks header (hex tanpa #)
-  additionalTextHeader?: string; // Teks tambahan di header (multiline dengan \n)
+  txtColor?: string; // Warna teks header (#RRGGBB atau RRGGBB)
+  additionalTextHeader?: string; // Teks tambahan di header
+  freezeHeader?: boolean; // Kunci baris header saat scroll
+  autoFilter?: boolean; // Aktifkan filter dropdown Excel pada header
+  autoWidth?: boolean; // Sesuaikan lebar kolom otomatis berdasarkan panjang konten
+  border?: boolean; // Tampilkan garis border tipis antar sel
+  theme?: "grid" | "striped" | "plain"; // Grid border atau baris belang (striped)
+  download?: boolean; // Auto-download file Excel (default: true)
   grandTotalSetting?: {
     disableGrandTotal?: boolean; // Disable grand total
     colSpan?: number; // Colspan untuk grand total
@@ -675,6 +791,8 @@ interface ExcelConfig {
   subTotal?: {
     disableGrandTotal?: boolean; // Disable subtotal
   };
+  returnBuffer?: (base64DataUri: string) => void;
+  returnBlob?: (blob: Blob, buffer: ArrayBuffer) => void;
   customHeader?: (worksheet: ExcelJS.Worksheet, lastIndex: number) => void;
   customFooter?: (worksheet: ExcelJS.Worksheet, lastIndex: number) => void;
 }
@@ -772,7 +890,7 @@ const columns: ColumnGenarator<MyData>[] = [
 
 - [jspdf](https://github.com/parallax/jsPDF) - PDF generation
 - [jspdf-autotable](https://github.com/simonbengtsson/jsPDF-AutoTable) - PDF tables
-- [exceljs](https://github.com/exceljs/exceljs) - Excel generation
+- [@samsularifin05/exceljs-next](https://github.com/samsularifin05/exceljs-next) - Excel generation
 
 ## 🤝 Contributing
 
@@ -793,7 +911,7 @@ ISC License - lihat file [LICENSE](LICENSE) untuk detail.
 
 - [NPM Package](https://www.npmjs.com/package/exportdatafile)
 - [GitHub Repository](https://github.com/samsularifin05/exportdatafile)
-- [Live Demo](https://codesandbox.io/p/sandbox/export-excel-pdf-5v6th4)
+- [Live Demo](https://exportdatafile.netlify.app)
 - [Report Issues](https://github.com/samsularifin05/exportdatafile/issues)
 
 ---
