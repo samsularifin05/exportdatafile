@@ -18,18 +18,18 @@ npm install
 npm run dev
 ```
 
-Demo akan terbuka di browser pada `http://localhost:3000`
+Demo akan terbuka di browser pada `http://localhost:3006`
 
 ## ✨ Fitur Utama
 
-- 📥 **Multi-Format Export**: Ekspor ke Excel (.xlsx), PDF (.pdf), dan TXT (.txt)
-- 🎨 **Kustomisasi Penuh**: Kontrol penuh atas styling, layout, dan format
-- 📊 **Grouping & Subtotal**: Dukungan untuk pengelompokan data dengan subtotal otomatis
-- 🔢 **Auto Formatting**: Format otomatis untuk mata uang, tanggal, angka, dan berat
-- 🎯 **TypeScript Support**: Full TypeScript support dengan type safety
-- 🚀 **Zero Server Dependencies**: Semua proses dilakukan di client-side
-- 🎨 **Custom Formatter**: Manipulasi data sebelum export dengan fungsi formatter
-- 📱 **Responsive**: Bekerja di semua browser modern
+- 📥 **Multi-Format Export**: Ekspor ke Excel (`.xlsx`), PDF (`.pdf`), dan TXT (`.txt`)
+- 🏢 **Multi-Section / Multi-Toko**: Cetak banyak cabang/toko dalam 1 file (halaman terpisah dengan kop dinamis di PDF, serta multi-sheet atau tumpuk 1 sheet di Excel)
+- 🔗 **Dynamic Column Merge (`_merge` / `colSpan`)**: Gabung sel horizontal secara parsial di baris data maupun multi-level header (`child[]`)
+- 🎨 **Conditional Styling & Kop Surat**: Pewarnaan dinamis per baris/sel (`rowStyle` / `cellStyle`), `companyHeader` (kop surat), `watermark`, dan kotak paraf/validasi (`signatureBox` / *Croscheck*)
+- 📌 **Excel Productivity**: Dukungan `freezeHeader`, `autoFilter`, `autoWidth`, border tabel, dan zebra striping (`theme: "striped"`)
+- 📊 **Grouping, Subtotal & Auto Row Number**: Pengelompokan data dengan subtotal otomatis dan penomoran urut (`showRowNumber`)
+- 🔢 **Auto Formatting**: Format otomatis untuk Rupiah (`RP`), gram (`GR`), tanggal (`DATE`/`DATETIME`), angka (`NUMBER`), dan gambar Base64 (`IMAGE`)
+- 🎯 **TypeScript Support**: Full TypeScript support (CJS & ESM) dengan nol kerentanan dependensi (`@samsularifin05/exceljs-next` & `jspdf`)
 
 ## 🚀 Quick Start
 
@@ -133,30 +133,33 @@ interface ColumnGenarator<T> {
   key: keyof T; // Key dari data object
   label?: string; // Label kolom yang ditampilkan
   options?: {
-    format?: FormatType; // Format data
-    halign?: HalignType; // Horizontal alignment
-    valign?: ValignType; // Vertical alignment
-    txtColor?: string; // Warna teks (hex)
-    bgColor?: string; // Warna background (hex)
+    format?: FormatType; // Format data ("RP" | "GR" | "NUMBER" | "DATE" | "DATETIME" | "IMAGE" | "INDEX")
+    halign?: HalignType; // Horizontal alignment ("left" | "center" | "right")
+    valign?: ValignType; // Vertical alignment ("top" | "middle" | "bottom")
+    txtColor?: string; // Warna teks (#RRGGBB atau RRGGBB)
+    bgColor?: string; // Warna background (#RRGGBB atau RRGGBB)
     width?: number; // Lebar kolom
     disabledColumn?: boolean; // Sembunyikan kolom
-    disabledFooter?: boolean; // Disable footer untuk kolom ini
+    disabledFooter?: boolean; // Disable perhitungan footer untuk kolom ini
+    cellStyle?: (cellValue: any, rowData: any, rowIndex: number) => CellStyleResult | undefined; // Styling kondisional per sel
+    colSpan?: number | "REST" | "ALL" | ((cellValue: any, rowData: any, rowIndex: number) => number | "REST" | "ALL" | undefined); // Merge horizontal dinamis
   };
-  child?: ColumnGenarator<T>[]; // Nested columns
-  formatter?: (cellValue: any, rowData: any) => any; // Custom formatter
+  child?: ColumnGenarator<T>[]; // Nested multi-level columns
+  formatter?: (cellValue: any, rowData: any) => any; // Custom formatter nilai
 }
 ```
 
 #### Format Types
 
-| Format     | Deskripsi              | Contoh Input                | Contoh Output       |
-| ---------- | ---------------------- | --------------------------- | ------------------- |
-| `RP`       | Format Rupiah          | `15000`                     | `Rp 15.000`         |
-| `GR`       | Format Gram            | `1500`                      | `1.500 gr`          |
-| `NUMBER`   | Format Angka           | `1000000`                   | `1.000.000`         |
-| `DATE`     | Format Tanggal         | `2024-01-15`                | `15/01/2024`        |
-| `DATETIME` | Format Tanggal & Waktu | `2024-01-15 14:30:00`       | `15/01/2024 14:30`  |
-| `IMAGE`    | Gambar (base64)        | `data:image/png;base64,...` | Gambar di PDF/Excel |
+| Format     | Deskripsi                 | Contoh Input                | Contoh Output          |
+| ---------- | ------------------------- | --------------------------- | ---------------------- |
+| `RP`       | Format mata uang ribuan   | `15000`                     | `15,000`               |
+| `GR`       | Format gram (3 desimal)   | `19.05`                     | `19.050`               |
+| `NUMBER`   | Format angka              | `10`                        | `10`                   |
+| `INDEX`    | Nomor urut baris otomatis | -                           | `1`, `2`, `3`          |
+| `DATE`     | Format tanggal (WIB)      | `2026-01-15`                | `15-01-2026`           |
+| `DATETIME` | Format tanggal & jam (WIB)| `2026-01-15T03:30:00Z`      | `15-01-2026 10:30:00`  |
+| `IMAGE`    | Gambar Base64 (PNG/JPEG)  | `data:image/png;base64,...` | Gambar di PDF & Excel  |
 
 #### Alignment Types
 
@@ -232,6 +235,30 @@ ExportData({
 ### 4. Excel Export Configuration
 
 ```typescript
+const kasTokoColumns: ColumnGenarator<any>[] = [
+  { key: "uraian", label: "URAIAN", options: { width: 28 } },
+  { key: "q", label: "Q", options: { format: "NUMBER", halign: "center", width: 6 } },
+  {
+    key: "berat_group",
+    label: "BERAT",
+    child: [
+      { key: "netto", label: "NETTO", options: { format: "GR", width: 10 } },
+      { key: "bruto", label: "BRUTO", options: { format: "GR", width: 10 } },
+      { key: "bulat", label: "BULAT", options: { format: "GR", width: 10 } },
+    ],
+  },
+  { key: "tunai", label: "TUNAI", options: { format: "RP", width: 15 } },
+  {
+    key: "bank_group",
+    label: "BANK",
+    child: [
+      { key: "bank_bri", label: "BRI", options: { format: "RP", width: 12 } },
+      { key: "bank_bca", label: "BCA", options: { format: "RP", width: 12 } },
+    ],
+  },
+  { key: "jumlah", label: "JUMLAH", options: { format: "RP", width: 16 } },
+];
+
 ExportData({
   type: ["EXCEL"],
   data: data,
@@ -267,6 +294,30 @@ ExportData({
 ### 5. PDF Export Configuration
 
 ```typescript
+const kasTokoColumns: ColumnGenarator<any>[] = [
+  { key: "uraian", label: "URAIAN", options: { width: 28 } },
+  { key: "q", label: "Q", options: { format: "NUMBER", halign: "center", width: 6 } },
+  {
+    key: "berat_group",
+    label: "BERAT",
+    child: [
+      { key: "netto", label: "NETTO", options: { format: "GR", width: 10 } },
+      { key: "bruto", label: "BRUTO", options: { format: "GR", width: 10 } },
+      { key: "bulat", label: "BULAT", options: { format: "GR", width: 10 } },
+    ],
+  },
+  { key: "tunai", label: "TUNAI", options: { format: "RP", width: 15 } },
+  {
+    key: "bank_group",
+    label: "BANK",
+    child: [
+      { key: "bank_bri", label: "BRI", options: { format: "RP", width: 12 } },
+      { key: "bank_bca", label: "BCA", options: { format: "RP", width: 12 } },
+    ],
+  },
+  { key: "jumlah", label: "JUMLAH", options: { format: "RP", width: 16 } },
+];
+
 ExportData({
   type: ["PDF"],
   data: data,
@@ -374,6 +425,30 @@ Total Bayar    : Rp {amount}
 Export ke beberapa format sekaligus:
 
 ```typescript
+const kasTokoColumns: ColumnGenarator<any>[] = [
+  { key: "uraian", label: "URAIAN", options: { width: 28 } },
+  { key: "q", label: "Q", options: { format: "NUMBER", halign: "center", width: 6 } },
+  {
+    key: "berat_group",
+    label: "BERAT",
+    child: [
+      { key: "netto", label: "NETTO", options: { format: "GR", width: 10 } },
+      { key: "bruto", label: "BRUTO", options: { format: "GR", width: 10 } },
+      { key: "bulat", label: "BULAT", options: { format: "GR", width: 10 } },
+    ],
+  },
+  { key: "tunai", label: "TUNAI", options: { format: "RP", width: 15 } },
+  {
+    key: "bank_group",
+    label: "BANK",
+    child: [
+      { key: "bank_bri", label: "BRI", options: { format: "RP", width: 12 } },
+      { key: "bank_bca", label: "BCA", options: { format: "RP", width: 12 } },
+    ],
+  },
+  { key: "jumlah", label: "JUMLAH", options: { format: "RP", width: 16 } },
+];
+
 ExportData({
   type: ["EXCEL", "PDF", "TXT"], // Export ke 3 format
   // atau gunakan ["ALL"] untuk semua format
@@ -574,6 +649,30 @@ ExportData({
 Untuk laporan multi-cabang/toko (seperti *Laporan Kas Toko*) yang setiap tokonya memiliki kop dinamis sendiri, pemisahan halaman terkontrol (*page break*), kotak validasi (`Croscheck`), serta penggabungan kolom parsial di baris data (`_merge`):
 
 ```typescript
+const kasTokoColumns: ColumnGenarator<any>[] = [
+  { key: "uraian", label: "URAIAN", options: { width: 28 } },
+  { key: "q", label: "Q", options: { format: "NUMBER", halign: "center", width: 6 } },
+  {
+    key: "berat_group",
+    label: "BERAT",
+    child: [
+      { key: "netto", label: "NETTO", options: { format: "GR", width: 10 } },
+      { key: "bruto", label: "BRUTO", options: { format: "GR", width: 10 } },
+      { key: "bulat", label: "BULAT", options: { format: "GR", width: 10 } },
+    ],
+  },
+  { key: "tunai", label: "TUNAI", options: { format: "RP", width: 15 } },
+  {
+    key: "bank_group",
+    label: "BANK",
+    child: [
+      { key: "bank_bri", label: "BRI", options: { format: "RP", width: 12 } },
+      { key: "bank_bca", label: "BCA", options: { format: "RP", width: 12 } },
+    ],
+  },
+  { key: "jumlah", label: "JUMLAH", options: { format: "RP", width: 16 } },
+];
+
 ExportData({
   type: ["PDF", "EXCEL"],
   title: "LAPORAN KAS TOKO",
@@ -683,18 +782,61 @@ interface GenaratorExport<T> {
 
 ### ExportData Parameters
 
-| Parameter       | Type                | Required | Description                                                        |
-| --------------- | ------------------- | -------- | ------------------------------------------------------------------ |
-| `type`          | `FileType[]`        | ✅       | Array tipe file: `["EXCEL"]`, `["PDF"]`, `["TXT"]`, atau `["ALL"]` |
-| `data`          | `Array<any>`        | ✅       | Data yang akan diekspor                                            |
-| `columns`       | `ColumnGenarator[]` | ✅       | Konfigurasi kolom                                                  |
-| `grouping`      | `string[]`          | ✅       | Array key untuk grouping (kosongkan jika tidak perlu)              |
-| `title`         | `string`            | ❌       | Judul laporan                                                      |
-| `date`          | `DateConfig`        | ❌       | Konfigurasi tanggal                                                |
-| `excelSetting`  | `ExcelConfig`       | ❌       | Konfigurasi Excel                                                  |
-| `pdfSetting`    | `PdfConfig`         | ❌       | Konfigurasi PDF                                                    |
-| `txtSetting`    | `TxtConfig`         | ❌       | Konfigurasi TXT                                                    |
-| `footerSetting` | `FooterConfig`      | ❌       | Konfigurasi footer (subtotal/grandtotal)                           |
+| Parameter         | Type                        | Required     | Description                                                                   |
+| ----------------- | --------------------------- | ------------ | ----------------------------------------------------------------------------- |
+| `type`            | `FileType[]`                | ✅           | Array tipe file: `["EXCEL"]`, `["PDF"]`, `["TXT"]`, atau `["ALL"]`            |
+| `columns`         | `ColumnGenarator[]`         | ✅           | Konfigurasi kolom laporan (mendukung `child[]` bertingkat)                    |
+| `data`            | `DataItemGenerator[]`       | ⚠️ Salah satu | Data tabel tunggal (wajib jika `sections` tidak diisi)                        |
+| `sections`        | `ExportSection[]`           | ⚠️ Salah satu | Daftar bagian/toko untuk laporan multi-cabang (wajib jika `data` tidak diisi) |
+| `grouping`        | `string[]`                  | ❌           | Array key untuk pengelompokan baris (`item.detail`)                           |
+| `groupingSetting` | `GroupingSettingType`       | ❌           | Objek atau fungsi styling baris header grup                                   |
+| `title`           | `string`                    | ❌           | Judul utama laporan                                                           |
+| `showRowNumber`   | `boolean \| RowNumberSetting`| ❌           | Tambahkan kolom nomor urut otomatis (`No`)                                    |
+| `rowStyle`        | `RowStyleFunction`          | ❌           | Callback conditional styling per baris                                        |
+| `download`        | `boolean`                   | ❌           | Kontrol auto-download file di browser (default: `true`)                       |
+| `date`            | `DateConfig`                | ❌           | Konfigurasi rentang tanggal                                                   |
+| `excelSetting`    | `ExcelConfig`               | ❌           | Konfigurasi spesifik Excel                                                    |
+| `pdfSetting`      | `PdfConfig`                 | ❌           | Konfigurasi spesifik PDF                                                      |
+| `txtSetting`      | `TxtConfig`                 | ❌           | Konfigurasi spesifik TXT                                                      |
+| `footerSetting`   | `FooterConfig`              | ❌           | Konfigurasi subtotal & grand total                                            |
+
+### ExportSection & Row Merge Metadata
+
+```typescript
+interface ExportSection<T = DataItemGenerator> {
+  sheetName?: string; // Nama tab worksheet di Excel
+  header?: {
+    leftTitle?: string; // Contoh: "WAHYU REDJO R22A"
+    leftSubtitle?: string; // Contoh: "JL. MANUKAN TAMA 1G NO. 38, SURABAYA"
+    centerTitle?: string; // Contoh: "TAMBAHAN BRG"
+    rightTitle?: string; // Contoh: "LAPORAN KAS TOKO"
+    dateText?: string; // Contoh: "Tanggal :01-12-2026"
+    logo?: string; // Opsional logo Base64
+  };
+  data?: DataItemGenerator[]; // Data langsung...
+  blocks?: Array<{
+    data: DataItemGenerator[]; // ...atau terbagi dalam sub-blok halaman
+    pageBreakBefore?: boolean; // Paksa halaman baru di PDF (dengan header toko berulang)
+    disableAutoFooter?: boolean; // Matikan subtotal/grandtotal otomatis pada blok ini
+  }>;
+  columns?: ColumnGenarator<T>[]; // Opsional override kolom khusus section ini
+  signatureBox?: {
+    title?: string; // Contoh: "Croscheck"
+    placeholder?: string; // Default: "(                                  )"
+    width?: number;
+    height?: number;
+    align?: "left" | "center" | "right";
+  };
+}
+
+// Metadata khusus pada item baris data (opsional):
+interface RowMetadata {
+  _merge?: Record<string, number | "REST" | "ALL">; // Contoh: { q: 4, bank_bri: 12 }
+  _style?: { txtColor?: string; bgColor?: string; bold?: boolean; italic?: boolean; halign?: "left" | "center" | "right" };
+  _cellStyle?: Record<string, { txtColor?: string; bgColor?: string; bold?: boolean; italic?: boolean; halign?: "left" | "center" | "right" }>;
+  _pageBreakBefore?: boolean; // Pindah halaman PDF sebelum baris ini
+}
+```
 
 ### DateConfig Interface
 
@@ -727,9 +869,11 @@ interface PdfConfig {
   height?: number; // Tinggi custom
   fontSize?: number; // Ukuran font tabel (default: 8)
   fontSIze?: number; // Alias lama untuk backward compatibility
-  bgColor?: string; // Warna background header
+  bgColor?: string; // Warna background header (#RRGGBB atau RRGGBB)
   titlePdf?: string; // Custom title PDF
-  txtColor?: string; // Warna teks header
+  txtColor?: string; // Warna teks header (#RRGGBB atau RRGGBB)
+  borderColor?: string; // Warna garis tabel (#RRGGBB atau RRGGBB, mis. "000000")
+  lineWidth?: number; // Ketebalan garis tabel (mm)
   startY?: number; // Posisi Y awal tabel
   header?: {
     column?: boolean; // Tampilkan header kolom di setiap halaman
@@ -752,6 +896,7 @@ interface PdfConfig {
     color?: string;
     angle?: number; // Default: 35
   };
+  signatureBox?: SignatureBoxSetting; // Kotak validasi/tanda tangan di akhir laporan
   textHeaderRight?: string; // Teks header kanan
   textHeaderLeft?: string; // Teks header kiri
   theme?: "grid" | "striped" | "plain"; // Theme tabel
@@ -777,7 +922,10 @@ interface ExcelConfig {
   bgColor?: string; // Warna background header (#RRGGBB atau RRGGBB)
   startY?: number; // Baris mulai (default: 1)
   txtColor?: string; // Warna teks header (#RRGGBB atau RRGGBB)
+  borderColor?: string; // Warna border sel (#RRGGBB atau RRGGBB)
   additionalTextHeader?: string; // Teks tambahan di header
+  sectionMode?: "sheet" | "stacked"; // Mode multi-section: "sheet" (1 tab/toko, default) atau "stacked" (1 sheet)
+  signatureBox?: SignatureBoxSetting; // Kotak validasi/tanda tangan di akhir sheet/section
   freezeHeader?: boolean; // Kunci baris header saat scroll
   autoFilter?: boolean; // Aktifkan filter dropdown Excel pada header
   autoWidth?: boolean; // Sesuaikan lebar kolom otomatis berdasarkan panjang konten
@@ -855,10 +1003,10 @@ Untuk data besar (>10,000 rows), pertimbangkan:
 ### 2. Styling
 
 ```typescript
-// Gunakan warna hex tanpa # symbol
+// Warna mendukung format hex dengan atau tanpa prefix '#'
 excelSetting: {
-  bgColor: "4472C4", // ✅ Correct
-  bgColor: "#4472C4" // ❌ Wrong
+  bgColor: "4472C4",  // ✅ Valid
+  txtColor: "#FFFFFF" // ✅ Valid (otomatis dinormalisasi)
 }
 ```
 
